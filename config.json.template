@@ -1,0 +1,21 @@
+{
+  "ebay": {
+    "sandbox": false,
+    "client_id": "YOUR_EBAY_CLIENT_ID",
+    "client_secret": "YOUR_EBAY_CLIENT_SECRET",
+    "ru_name": "YOUR_EBAY_RUNAME_REDIRECT_URI"
+  },
+  "google_sheets": {
+    "use_google_sheets": true,
+    "spreadsheet_id": "1O3M-GuJYsYWPm9i3bk4T8h2aeUqm1BEIrNYort7N_ME",
+    "service_account_file": "service_account.json"
+  },
+  "excel": {
+    "use_local_excel": false,
+    "file_path": "/Users/Nathan/Documents/Development/Claude/Owen's Business/Redmonna Command Center - Fixed.xlsx"
+  },
+  "sync_settings": {
+    "match_by_sku": true,
+    "days_to_look_back": 14
+  }
+}
