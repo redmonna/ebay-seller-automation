@@ -7,7 +7,7 @@
   },
   "google_sheets": {
     "use_google_sheets": true,
-    "spreadsheet_id": "1O3M-GuJYsYWPm9i3bk4T8h2aeUqm1BEIrNYort7N_ME",
+    "spreadsheet_id": "YOUR_GOOGLE_SPREADSHEET_ID",
     "service_account_file": "service_account.json"
   },
   "excel": {
