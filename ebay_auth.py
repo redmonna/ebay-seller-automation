@@ -153,44 +153,49 @@ def get_access_token():
             
     return tokens["access_token"]
 
+def run_login(config):
+    """Interactive one-time OAuth consent flow. Returns True on success."""
+    auth_url = generate_auth_url(config)
+    print("\n=== eBay OAuth Authorization Step ===")
+    print("1. Open the following URL in your web browser:")
+    print(f"\n{auth_url}\n")
+    print("2. Sign in to the eBay seller account and click 'Agree'.")
+    print("3. You will be redirected to your configured redirect page.")
+    print("4. Copy the FULL URL of that redirect page (it contains ?code=...)")
+
+    redirected_url = input("\nPaste the full redirect URL (or authorization code) here: ").strip()
+
+    code = redirected_url
+    if "code=" in redirected_url:
+        from urllib.parse import urlparse, parse_qs
+        parsed = urlparse(redirected_url)
+        code = parse_qs(parsed.query).get("code", [None])[0]
+        if not code:
+            import re
+            match = re.search(r"code=([^&]+)", redirected_url)
+            if match:
+                code = match.group(1)
+
+    if not code:
+        print("Error: Could not extract authorization code from input.")
+        return False
+
+    print("Exchanging authorization code for OAuth tokens...")
+    tokens = exchange_code_for_tokens(config, code)
+    if tokens:
+        print("Login successful! You can now run the sync script.")
+        return True
+    return False
+
+
 if __name__ == "__main__":
     import sys
     config = load_config()
     if not config:
         sys.exit(1)
-        
+
     if len(sys.argv) > 1 and sys.argv[1] == "--login":
-        auth_url = generate_auth_url(config)
-        print("\n=== eBay OAuth Authorization Step ===")
-        print("1. Open the following URL in your web browser:")
-        print(f"\n{auth_url}\n")
-        print("2. Sign in to Owen's eBay Seller Account and click 'Agree'.")
-        print("3. You will be redirected to a blank page (or your redirect URL).")
-        print("4. Copy the FULL URL of that redirect page or copy the code from the query string (e.g. ?code=...)")
-        
-        redirected_url = input("\nPaste the full redirect URL (or authorization code) here: ").strip()
-        
-        code = redirected_url
-        if "code=" in redirected_url:
-            # Extract code from URL
-            from urllib.parse import urlparse, parse_qs
-            parsed = urlparse(redirected_url)
-            code = parse_qs(parsed.query).get("code", [None])[0]
-            if not code:
-                # Some versions of redirect strings might have code differently formatted
-                import re
-                match = re.search(r"code=([^&]+)", redirected_url)
-                if match:
-                    code = match.group(1)
-                    
-        if not code:
-            print("Error: Could not extract authorization code from input.")
-            sys.exit(1)
-            
-        print(f"Exchanging authorization code for access token...")
-        tokens = exchange_code_for_tokens(config, code)
-        if tokens:
-            print("Login successful! You can now run the sync script.")
+        sys.exit(0 if run_login(config) else 1)
     else:
         print("eBay Auth Helper. To perform initial login, run: python3 ebay_auth.py --login")
         # Test getting access token

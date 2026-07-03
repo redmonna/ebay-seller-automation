@@ -1,95 +1,107 @@
-# eBay Sales Tracker Sync Automation
+# eBay Seller Automation
 
-This Python automation links your eBay seller account to your Google Sheets or Excel spreadsheet. It automatically pulls your sales, gross price, eBay final value fees, ad fees, and shipping costs from the eBay Sell API and updates the correct row in your sales tracker.
+Automated bookkeeping for a small eBay reselling business. Pulls completed sales from the **eBay Sell APIs** (Fulfillment + Finances) and writes the sale date, gross price, final value fees, promoted listing fees, and shipping label costs into the correct row of a sales tracker — either a live **Google Sheet** or a local **Excel** workbook.
 
----
+I built this with my son for his eBay reselling business. He tracks every item's purchase cost, listing date, and sale results in a spreadsheet to compute profit, ROI, and sell-through rate — and the tedious, error-prone part was hand-copying fees and shipping costs out of eBay after every sale. This tool eliminates that step.
 
-## Prerequisites & Installation
+## How it works
 
-Make sure you have Python 3.x installed, then install the required libraries:
-
-```bash
-pip install requests openpyxl gspread google-auth
+```mermaid
+flowchart LR
+    A[eBay Fulfillment API<br/>orders + pricing] --> C[Sync Engine]
+    B[eBay Finances API<br/>fees + shipping labels] --> C
+    C -->|match by SKU or title| D[(sync_state.json<br/>order ↔ row ledger)]
+    C --> E[Google Sheets<br/>via service account]
+    C --> F[Local Excel<br/>via openpyxl]
 ```
 
----
+1. **Fetch** — orders from the last N days (paginated), with gross computed from the order's pricing summary so buyer sales tax that eBay collects and remits never inflates revenue. Fees and shipping label costs come from the Finances API and are allocated across an order's line items in proportion to price.
+2. **Match** — each sale is matched to a spreadsheet row by SKU (eBay custom label) first, then by title. Matches are only written when they're *unambiguous*: if two rows could match, the sale is reported and skipped rather than guessed.
+3. **Write & remember** — matched rows get status, date, and money columns filled in. A local `sync_state.json` ledger records which order landed in which row, which makes every run idempotent — and lets later runs **update fees on rows already marked Sold**. That matters because shipping labels are usually purchased a day or two *after* the sale; without it, label costs would never sync.
 
-## 1. Setup Configuration
+### Design decisions
 
-1.  In this folder, copy `config.json.template` and name it `config.json`.
-2.  Open `config.json` and configure your credentials (see setup details below).
+- **A state ledger instead of extra spreadsheet columns.** The tracker's layout stays untouched (it's full of formulas), and the sync still gets order-level idempotency and late-arriving fee updates.
+- **Never guess on ambiguity.** Resellers often carry duplicate items (cards, games). Two rows with the same title produce a warning that asks for a unique SKU, not a coin-flip write into the wrong row.
+- **Formula-safe writes.** Dates are written as real dates (`USER_ENTERED` in Sheets, `datetime` in Excel) so downstream Days-on-Market and profit formulas keep working.
+- **Read-only eBay scopes.** The app only requests `sell.fulfillment.readonly` and `sell.finances.readonly` — it can never modify listings or orders.
 
----
+## Setup
 
-## 2. Obtain eBay API Keys
-
-To connect to the eBay API, you need to register a free developer account:
-
-1.  Go to the [eBay Developer Portal](https://developer.ebay.com) and create an account.
-2.  Under **Application Keys**, click **Create a set of keys** for the **Production** environment.
-3.  Copy the **App ID (Client ID)** and **Cert ID (Client Secret)** and paste them into `config.json` under `ebay.client_id` and `ebay.client_secret`.
-4.  Set up your User Consent Redirect URI (**ruName**):
-    *   Click on **User Consent** in the keys section.
-    *   Find the **ruName (eBay Redirect URL)** generated for you. It will look like `https://signin.ebay.com/oauth2/consent` or a unique name like `Owen_Redmond-OwenRedmo-OwenBu-...`.
-    *   Paste this `ruName` value into `config.json` under `ebay.ru_name`.
-
----
-
-## 3. Obtain Google Sheets API Keys (Live Cloud Sync)
-
-If you want the script to automatically update your live online Google Sheet:
-
-1.  Go to the [Google Cloud Console](https://console.cloud.google.com).
-2.  Create a new project (e.g. "Owen eBay Automation").
-3.  Go to **APIs & Services > Library**, search for and enable the **Google Sheets API** and **Google Drive API**.
-4.  Go to **APIs & Services > Credentials** and click **Create Credentials > Service Account**.
-5.  Create the service account, then click on it and go to the **Keys** tab.
-6.  Click **Add Key > Create New Key** and choose **JSON**. This downloads a file.
-7.  Rename the downloaded file to `service_account.json` and place it in this folder.
-8.  Open your browser and open your sales tracking Google Sheet.
-9.  Click **Share** (top-right) and share it with the service account email (found inside `service_account.json`, e.g., `owen-ebay-automation@project-id.iam.gserviceaccount.com`) as an **Editor**.
-10. Copy your Spreadsheet ID from the URL (the long string between `/d/` and `/edit`) and paste it into `config.json` under `google_sheets.spreadsheet_id`. Set `google_sheets.use_google_sheets` to `true`.
-
-*(If you only want to update a local Excel file, set `google_sheets.use_google_sheets` to `false` and set `excel.use_local_excel` to `true` and check the file path.)*
-
----
-
-## 4. Run the Automation
-
-### Step 1: Initial Login (OAuth Authorization)
-Run the script with the `--login` flag to authorize the script to read Owen's sales details:
+Requires Python 3.9+.
 
 ```bash
+pip install -r requirements.txt
+cp config.json.template config.json
+```
+
+### 1. eBay API keys
+
+1. Create a free account at the [eBay Developer Portal](https://developer.ebay.com) and generate a **Production** keyset.
+2. Copy the **App ID (Client ID)** and **Cert ID (Client Secret)** into `config.json` under `ebay.client_id` / `ebay.client_secret`.
+3. Under **User Consent**, find your **RuName** (eBay Redirect URL name — an eBay-assigned identifier, not a URL you invent) and put it in `ebay.ru_name`.
+
+### 2. Google Sheets (live sync)
+
+1. In the [Google Cloud Console](https://console.cloud.google.com), create a project and enable the **Google Sheets API**.
+2. Create a **Service Account**, add a JSON key, and save it as `service_account.json` in this folder.
+3. Share the tracker spreadsheet with the service account's email address as an **Editor**.
+4. Put the spreadsheet ID (the long string in the sheet's URL between `/d/` and `/edit`) in `config.json` under `google_sheets.spreadsheet_id`.
+
+*Prefer a local file? Set `google_sheets.use_google_sheets` to `false` and point `excel.file_path` at your `.xlsx`.*
+
+## Usage
+
+```bash
+# One-time: authorize with the eBay seller account (tokens are stored locally,
+# refresh automatically, and last ~18 months)
 python3 main.py --login
-```
 
-*   It will display a URL. Copy and open it in your web browser.
-*   Log in to the eBay seller account and click **Agree** to authorize the app.
-*   You will be redirected to your Redirect URI (it might look like a blank page). Copy the **full redirect URL** from your browser address bar.
-*   Paste that full URL back into the terminal and press Enter. This will exchange the authorization code for security tokens and save them securely in `tokens.json`.
-
-### Step 2: Run a Dry Run
-Test if the script can pull sales from eBay and match them to items in the spreadsheet without writing any changes:
-
-```bash
+# Preview what would change — always do this first
 python3 main.py --dry-run
+
+# Sync for real
+python3 main.py
+
+# Look further back than the configured window
+python3 main.py --days 30
 ```
 
-### Step 3: Run the Live Sync
-Run the sync to download sales and write them directly into the spreadsheet:
+Every run prints a per-sale trace and a summary:
+
+```text
+--- Sync Summary ---
+Sales processed:      3
+Newly matched:        1
+Refreshed (fees/etc): 1
+Already up to date:   1
+Unmatched:            0
+Ambiguous (skipped):  0
+```
+
+### Scheduling
+
+Run it daily with `cron` (or `launchd` on macOS):
+
+```text
+0 6 * * * cd /path/to/ebay-seller-automation && /usr/bin/python3 main.py >> sync.log 2>&1
+```
+
+## Tests
+
+The matching and update logic is covered by offline tests that build a synthetic workbook — no API credentials needed:
 
 ```bash
-python3 main.py
+python3 tests/test_sync_logic.py   # or: pytest tests/
 ```
 
----
+Covered scenarios include: idempotent re-runs, shipping labels purchased after the sale updating an already-Sold row, duplicate titles refusing to guess, unique SKUs resolving duplicates, and dry-run writing nothing.
 
-## Scheduling the Script
+## Security notes
 
-To make the automation run fully in the background (e.g., every day at midnight), you can schedule it on your Mac using `cron`:
+- `config.json`, `tokens.json`, `service_account.json`, and `sync_state.json` are gitignored — no credentials or personal data belong in the repo.
+- The eBay tokens grant read-only access and can be revoked anytime from the eBay account's [third-party app permissions](https://accounts.ebay.com).
 
-1.  Open your Terminal and type `crontab -e`.
-2.  Add a line to run the script daily at midnight:
-    ```text
-    0 0 * * * cd "/Users/Nathan/.gemini/antigravity/scratch/ebay-seller-automation" && /usr/bin/python3 main.py >> sync.log 2>&1
-    ```
+## License
+
+[MIT](LICENSE)
